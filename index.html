@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Now Playing</title>
+<style>
+:root{--ink:#0d0c0e;--paper:#f4f0ea;--dim:rgba(244,240,234,.62);--line:rgba(244,240,234,.22)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--ink);color:var(--paper);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+.layer{position:fixed;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity 1.6s ease}
+.layer.on{opacity:1}
+#scrim{position:fixed;inset:0;background:linear-gradient(to top,rgba(13,12,14,.92) 0%,rgba(13,12,14,.45) 34%,rgba(13,12,14,0) 60%)}
+#hud{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:clamp(16px,3vw,40px);padding:clamp(18px,3vw,40px) clamp(18px,4vw,56px) calc(clamp(18px,3vw,40px) + env(safe-area-inset-bottom,0px))}
+#vinyl{flex:none;width:clamp(120px,20vw,240px);aspect-ratio:1;border-radius:50%;position:relative;
+background:radial-gradient(circle,transparent 0 33%,rgba(255,255,255,.05) 33.5% 34%,transparent 34.5%),repeating-radial-gradient(circle,#141315 0 2px,#1e1c20 2px 3px);
+box-shadow:0 14px 40px rgba(0,0,0,.6);animation:spin 5s linear infinite;animation-play-state:paused}
+#vinyl.go{animation-play-state:running}
+#vinyl::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 20deg,transparent 0 20%,rgba(255,255,255,.12) 25%,transparent 32% 70%,rgba(255,255,255,.1) 75%,transparent 82%)}
+#label{position:absolute;inset:32%;border-radius:50%;background:#333 center/cover}
+#label::after{content:"";position:absolute;inset:44%;border-radius:50%;background:var(--ink)}
+@keyframes spin{to{transform:rotate(360deg)}}
+#meta{flex:1;min-width:0}
+#title{font-size:clamp(26px,4.4vw,56px);font-weight:700;line-height:1.15;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#artist{font-size:clamp(16px,2.2vw,28px);color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar{display:flex;align-items:center;gap:14px;margin-top:clamp(14px,2vw,26px);font-variant-numeric:tabular-nums;font-size:14px;color:var(--dim)}
+#track{flex:1;height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+#fill{height:100%;width:0;background:var(--paper)}
+#idle{position:fixed;inset:0;display:none;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:24px}
+#idle h1{font-size:clamp(24px,4vw,44px);font-weight:700}
+#idle p{color:var(--dim);max-width:34em;line-height:1.7}
+input[type=text]{width:min(420px,86vw);padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--paper);font-size:16px}
+button{font:inherit;color:var(--ink);background:var(--paper);border:0;border-radius:999px;padding:11px 22px;cursor:pointer}
+button.ghost{background:rgba(13,12,14,.55);color:var(--paper);border:1px solid var(--line);backdrop-filter:blur(8px)}
+code{background:rgba(255,255,255,.1);padding:2px 6px;border-radius:6px;word-break:break-all}
+#tools{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));right:14px;display:flex;gap:8px;transition:opacity .5s}
+body.quiet #tools{opacity:0;pointer-events:none}
+body.quiet{cursor:none}
+#panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);background:rgba(18,17,20,.94);backdrop-filter:blur(14px);padding:calc(20px + env(safe-area-inset-top,0px)) 20px 20px;overflow:auto;transform:translateX(100%);transition:transform .3s}
+#panel.open{transform:none}
+#panel h2{font-size:18px;margin-bottom:4px}
+#panel .sub{color:var(--dim);font-size:14px;margin-bottom:16px;line-height:1.6}
+.art{border-top:1px solid var(--line);padding:16px 0}
+.art b{display:block;margin-bottom:10px;font-size:16px}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.thumbs div{position:relative;aspect-ratio:1;border-radius:8px;background:#222 center/cover}
+.thumbs button{position:absolute;top:4px;right:4px;width:26px;height:26px;padding:0;border-radius:50%;background:rgba(0,0,0,.7);color:#fff}
+@media (prefers-reduced-motion:reduce){#vinyl{animation-duration:20s}.layer{transition-duration:.3s}}
+@media (max-width:560px){#hud{flex-direction:column;align-items:flex-start}}
+</style>
+</head>
+<body>
+<div class="layer" id="l0"></div><div class="layer" id="l1"></div>
+<div id="scrim"></div>
+
+<div id="hud" hidden>
+  <div id="vinyl"><div id="label"></div></div>
+  <div id="meta">
+    <div id="title"></div><div id="artist"></div>
+    <div id="bar"><span id="cur">0:00</span><div id="track"><div id="fill"></div></div><span id="dur">0:00</span></div>
+  </div>
+</div>
+
+<div id="idle"></div>
+
+<div id="tools">
+  <button class="ghost" id="bFull">全螢幕</button>
+  <button class="ghost" id="bPanel">我的照片</button>
+</div>
+
+<aside id="panel">
+  <h2>上傳這位藝人的照片</h2>
+  <p class="sub">目前播放的歌手如果有多位，會把大家的照片合在一起輪播。照片只存在這台裝置的瀏覽器裡。</p>
+  <div id="artists"></div>
+  <p class="sub" style="margin-top:18px"><button class="ghost" id="bClose">關閉</button> <button class="ghost" id="bOut">登出 Spotify</button></p>
+</aside>
+
+<script>
+const $=s=>document.querySelector(s);
+const SCOPE='user-read-currently-playing user-read-playback-state';
+const REDIRECT=location.origin+location.pathname;
+const LS=localStorage;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- 登入 (PKCE) ---------- */
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function login(){
+  const v=b64(crypto.getRandomValues(new Uint8Array(48)));
+  LS.verifier=v;
+  const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:LS.cid,response_type:'code',redirect_uri:REDIRECT,scope:SCOPE,code_challenge_method:'S256',code_challenge:ch});
+}
+async function tokenReq(body){
+  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:LS.cid,...body})});
+  if(!r.ok)throw new Error('token');
+  const j=await r.json();
+  LS.at=j.access_token;LS.exp=Date.now()+j.expires_in*1000-60000;
+  if(j.refresh_token)LS.rt=j.refresh_token;
+}
+async function token(){
+  if(Date.now()>+LS.exp)await tokenReq({grant_type:'refresh_token',refresh_token:LS.rt});
+  return LS.at;
+}
+async function api(path){
+  const r=await fetch('https://api.spotify.com/v1'+path,{headers:{Authorization:'Bearer '+await token()}});
+  if(r.status===204)return null;
+  if(!r.ok)throw new Error(r.status);
+  return r.json();
+}
+
+/* ---------- 本機照片 (IndexedDB) ---------- */
+let db;
+const dbReady=new Promise((res,rej)=>{
+  const q=indexedDB.open('np-photos',1);
+  q.onupgradeneeded=()=>{q.result.createObjectStore('p',{keyPath:'id',autoIncrement:true}).createIndex('a','artist')};
+  q.onsuccess=()=>{db=q.result;res()};q.onerror=rej;
+});
+const tx=(m,f)=>new Promise((res,rej)=>{const t=db.transaction('p',m),s=t.objectStore('p');const r=f(s);t.oncomplete=()=>res(r.result);t.onerror=rej});
+const photosOf=async id=>{await dbReady;return tx('readonly',s=>s.index('a').getAll(id))};
+const addPhoto=async(artist,blob)=>{await dbReady;return tx('readwrite',s=>s.add({artist,blob}))};
+const delPhoto=async id=>{await dbReady;return tx('readwrite',s=>s.delete(id))};
+
+/* ---------- 畫面 ---------- */
+let S=null;            // 目前播放狀態
+let slides=[],si=0,li=0,urls=[],trackKey='';
+const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+
+function showIdle(html){$('#hud').hidden=true;$('#idle').style.display='flex';$('#idle').innerHTML=html}
+function hideIdle(){$('#idle').style.display='none';$('#hud').hidden=false}
+
+function setLayer(url){
+  li^=1;
+  const el=$('#l'+li);el.style.backgroundImage=`url("${url}")`;
+  el.classList.add('on');$('#l'+(li^1)).classList.remove('on');
+}
+function nextSlide(){
+  if(!slides.length)return;
+  si=(si+1)%slides.length;
+  if(slides.length>1||!$('#l'+li).style.backgroundImage)setLayer(slides[si]);
+}
+setInterval(nextSlide,8000);
+
+const artistCache={};
+async function buildSlides(track){
+  urls.forEach(URL.revokeObjectURL);urls=[];
+  const ids=track.artists.map(a=>a.id).filter(Boolean);
+  let custom=[];
+  for(const id of ids)for(const p of await photosOf(id)){const u=URL.createObjectURL(p.blob);urls.push(u);custom.push(u)}
+  if(custom.length)slides=custom;
+  else{
+    const need=ids.filter(i=>!artistCache[i]);
+    if(need.length)try{(await api('/artists?ids='+need.join(','))).artists.forEach(a=>artistCache[a.id]=a.images?.[0]?.url)}catch(e){}
+    slides=ids.map(i=>artistCache[i]).filter(Boolean);
+    const cover=track.album?.images?.[0]?.url;if(cover)slides.push(cover);
+  }
+  si=-1;nextSlide();
+}
+
+async function poll(){
+  try{
+    const d=await api('/me/player/currently-playing');
+    if(!d||!d.item){S=null;showIdle('<h1>等你播放歌曲</h1><p>在這台或其他裝置的 Spotify 按下播放，畫面就會自動出現。</p>');return}
+    const t=d.item;
+    S={playing:d.is_playing,prog:d.progress_ms,dur:t.duration_ms,at:Date.now()};
+    hideIdle();
+    $('#vinyl').classList.toggle('go',d.is_playing);
+    const key=t.id;
+    if(key!==trackKey){
+      trackKey=key;
+      $('#title').textContent=t.name;
+      $('#artist').textContent=t.artists.map(a=>a.name).join('、');
+      $('#label').style.backgroundImage=`url("${t.album?.images?.[0]?.url||''}")`;
+      document.title=t.name+' · '+$('#artist').textContent;
+      cur={artists:t.artists};
+      await buildSlides(t);
+      renderPanel();
+    }
+  }catch(e){
+    if(String(e.message)==='401'||e.message==='token'){LS.exp=0;}
+  }
+}
+setInterval(poll,3000);
+setInterval(()=>{
+  if(!S)return;
+  const p=Math.min(S.dur,S.prog+(S.playing?Date.now()-S.at:0));
+  $('#fill').style.width=(p/S.dur*100)+'%';$('#cur').textContent=fmt(p);$('#dur').textContent=fmt(S.dur);
+},250);
+
+/* ---------- 上傳面板 ---------- */
+let cur={artists:[]};
+async function renderPanel(){
+  const box=$('#artists');
+  if(!cur.artists.length){box.innerHTML='<p class="sub">先播放一首歌，這裡就會出現歌手。</p>';return}
+  box.innerHTML='';
+  for(const a of cur.artists){
+    const ps=await photosOf(a.id);
+    const w=document.createElement('div');w.className='art';
+    w.innerHTML=`<b>${esc(a.name)}（${ps.length} 張）</b><input type="file" accept="image/*" multiple><div class="thumbs"></div>`;
+    const th=w.querySelector('.thumbs');
+    ps.forEach(p=>{
+      const d=document.createElement('div');d.style.backgroundImage=`url("${URL.createObjectURL(p.blob)}")`;
+      const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','刪除');
+      x.onclick=async()=>{await delPhoto(p.id);await buildSlides({artists:cur.artists,album:null});renderPanel()};
+      d.append(x);th.append(d);
+    });
+    w.querySelector('input').onchange=async e=>{
+      for(const f of e.target.files)await addPhoto(a.id,f);
+      await buildSlides({artists:cur.artists,album:null});renderPanel();
+    };
+    box.append(w);
+  }
+}
+$('#bPanel').onclick=()=>{renderPanel();$('#panel').classList.add('open')};
+$('#bClose').onclick=()=>$('#panel').classList.remove('open');
+$('#bOut').onclick=()=>{['at','rt','exp','verifier'].forEach(k=>LS.removeItem(k));location.reload()};
+$('#bFull').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
+
+/* ---------- 螢幕常亮 ---------- */
+let lock;
+async function keepAwake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake()});
+keepAwake();
+
+/* ---------- 工具列閒置時隱藏 ---------- */
+let qt;const wake=()=>{document.body.classList.remove('quiet');clearTimeout(qt);qt=setTimeout(()=>document.body.classList.add('quiet'),4000)};
+['pointermove','pointerdown','keydown'].forEach(e=>addEventListener(e,wake));wake();
+
+/* ---------- 啟動 ---------- */
+function setup(){
+  showIdle(`<h1>連接 Spotify</h1>
+  <p>1. 到 <b>developer.spotify.com/dashboard</b> 建立 App<br>2. 在 App 的 Redirect URI 加入這個網址：<br><code>${esc(REDIRECT)}</code><br>3. 把 App 的 Client ID 貼在下面</p>
+  <input type="text" id="cid" placeholder="Client ID" value="${esc(LS.cid||'')}">
+  <button id="go">登入 Spotify</button>`);
+  $('#go').onclick=()=>{const v=$('#cid').value.trim();if(!v)return;LS.cid=v;login()};
+}
+(async()=>{
+  const code=new URLSearchParams(location.search).get('code');
+  if(code){
+    try{await tokenReq({grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:LS.verifier})}catch(e){}
+    history.replaceState({},'',REDIRECT);
+  }
+  if(!LS.rt){setup();return}
+  poll();
+})();
+</script>
+</body>
+</html>
